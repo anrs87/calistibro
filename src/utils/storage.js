@@ -24,7 +24,7 @@ export function createInitialState() {
       startDate: getTomorrowISO(),
       reminderTime: '08:00',
       geminiApiKey: '',
-      geminiModel: 'gemini-2.5-flash',
+      geminiModel: 'gemini-3.8-flash',
     },
     days: {},
     chatHistory: [],
@@ -71,7 +71,7 @@ function normalizeState(raw) {
       geminiModel:
         typeof settings.geminiModel === 'string' && settings.geminiModel.trim()
           ? settings.geminiModel
-          : 'gemini-2.5-flash',
+          : 'gemini-3.8-flash',
     },
     days: normalizedDays,
     chatHistory: chatHistory

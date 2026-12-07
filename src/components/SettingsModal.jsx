@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { DEFAULT_MODELS, fetchAvailableModels } from '../utils/gemini.js';
 import { exportStateAsJSON, parseImportedJSON } from '../utils/storage.js';
 
 export default function SettingsModal({
@@ -12,8 +13,11 @@ export default function SettingsModal({
   const [reminderTime, setReminderTime] = useState(state.settings.reminderTime || '08:00');
   const [geminiApiKey, setGeminiApiKey] = useState(state.settings.geminiApiKey || '');
   const [geminiModel, setGeminiModel] = useState(
-    state.settings.geminiModel || 'gemini-2.5-flash'
+    state.settings.geminiModel || 'gemini-3.8-flash'
   );
+  const [availableModels, setAvailableModels] = useState(DEFAULT_MODELS);
+  const [loadingModels, setLoadingModels] = useState(false);
+  const [modelsFeedback, setModelsFeedback] = useState({ type: '', text: '' });
   const [showKey, setShowKey] = useState(false);
   const [importFeedback, setImportFeedback] = useState({ type: '', text: '' });
   const [confirmReset, setConfirmReset] = useState(false);
@@ -26,6 +30,34 @@ export default function SettingsModal({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
+
+  const modelOptions = useMemo(() => {
+    if (availableModels.some((m) => m.id === geminiModel)) return availableModels;
+    return [{ id: geminiModel, label: geminiModel }, ...availableModels];
+  }, [availableModels, geminiModel]);
+
+  const handleRefreshModels = async () => {
+    setLoadingModels(true);
+    setModelsFeedback({ type: '', text: '' });
+    try {
+      const list = await fetchAvailableModels(geminiApiKey);
+      setAvailableModels(list);
+      if (!list.some((m) => m.id === geminiModel) && list[0]) {
+        setGeminiModel(list[0].id);
+      }
+      setModelsFeedback({
+        type: 'ok',
+        text: `Lista actualizada (${list.length} modelos disponibles).`,
+      });
+    } catch (err) {
+      setModelsFeedback({
+        type: 'err',
+        text: err.message || 'No se pudo actualizar la lista de modelos.',
+      });
+    } finally {
+      setLoadingModels(false);
+    }
+  };
 
   const handleSave = (e) => {
     e.preventDefault();
@@ -154,15 +186,37 @@ export default function SettingsModal({
             >
               Modelo del entrenador
             </label>
-            <select
-              id="gemini-model-select"
-              value={geminiModel}
-              onChange={(e) => setGeminiModel(e.target.value)}
-              className="min-h-[44px] w-full rounded-lg border border-[#232830] bg-[#0C0E10] px-3 text-sm text-[#ECEFF4]"
-            >
-              <option value="gemini-2.5-flash">gemini-2.5-flash (recomendado)</option>
-              <option value="gemini-2.0-flash">gemini-2.0-flash</option>
-            </select>
+            <div className="flex gap-2">
+              <select
+                id="gemini-model-select"
+                value={geminiModel}
+                onChange={(e) => setGeminiModel(e.target.value)}
+                className="min-h-[44px] flex-1 rounded-lg border border-[#232830] bg-[#0C0E10] px-3 text-sm text-[#ECEFF4]"
+              >
+                {modelOptions.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={handleRefreshModels}
+                disabled={loadingModels}
+                className="min-h-[44px] shrink-0 rounded-lg border border-[#232830] bg-[#0C0E10] px-3 text-xs font-medium text-[#94A0B0] hover:border-[#3B4252] hover:text-[#ECEFF4] disabled:opacity-60"
+              >
+                {loadingModels ? 'Cargando...' : 'Actualizar lista'}
+              </button>
+            </div>
+            {modelsFeedback.text && (
+              <p
+                className={`mt-1.5 text-xs ${
+                  modelsFeedback.type === 'ok' ? 'text-emerald-400' : 'text-rose-400'
+                }`}
+              >
+                {modelsFeedback.text}
+              </p>
+            )}
           </div>
 
           <button

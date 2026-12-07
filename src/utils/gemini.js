@@ -1,3 +1,55 @@
+export const DEFAULT_MODELS = [
+  { id: 'gemini-3.8-flash', label: 'gemini-3.8-flash (recomendado)' },
+  { id: 'gemini-3.6-flash', label: 'gemini-3.6-flash' },
+  { id: 'gemini-3.5-flash-lite', label: 'gemini-3.5-flash-lite (ligero)' },
+  { id: 'gemini-3.1-pro-preview', label: 'gemini-3.1-pro-preview (razonamiento)' },
+  { id: 'gemini-2.5-flash', label: 'gemini-2.5-flash (estable anterior)' },
+];
+
+export async function fetchAvailableModels(apiKey) {
+  const cleanKey = (apiKey || '').trim();
+  if (!cleanKey) {
+    throw new Error('Ingresá primero tu Gemini API key para consultar los modelos disponibles.');
+  }
+
+  let response;
+  try {
+    response = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(cleanKey)}`
+    );
+  } catch {
+    throw new Error('Sin conexión o error de red al consultar modelos.');
+  }
+
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const msg = data?.error?.message || `Error ${response.status} al consultar modelos.`;
+    throw new Error(msg);
+  }
+
+  const rawModels = Array.isArray(data.models) ? data.models : [];
+  const filtered = rawModels
+    .filter(
+      (m) =>
+        typeof m.name === 'string' &&
+        m.name.startsWith('models/gemini-') &&
+        Array.isArray(m.supportedGenerationMethods) &&
+        m.supportedGenerationMethods.includes('generateContent')
+    )
+    .map((m) => {
+      const id = m.name.replace(/^models\//, '');
+      const display = m.displayName && m.displayName !== id ? `${id} (${m.displayName})` : id;
+      return { id, label: display };
+    })
+    .sort((a, b) => b.id.localeCompare(a.id, undefined, { numeric: true }));
+
+  if (filtered.length === 0) {
+    throw new Error('No se encontraron modelos Gemini compatibles con generateContent.');
+  }
+
+  return filtered;
+}
+
 const SYSTEM_INSTRUCTION = `Eres el entrenador de guardia de Calistibro 30, un programa de calistenia en casa de 30 días (15 minutos diarios).
 
 Tu rol y tono:
@@ -16,7 +68,7 @@ export async function askCoach({ apiKey, model, history, userMessage, userContex
     throw new Error('Falta configurar tu Gemini API key en Ajustes.');
   }
 
-  const selectedModel = (model || 'gemini-2.5-flash').trim();
+  const selectedModel = (model || 'gemini-3.8-flash').trim();
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
     selectedModel
   )}:generateContent?key=${encodeURIComponent(cleanKey)}`;
