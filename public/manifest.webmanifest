@@ -1,0 +1,19 @@
+{
+  "name": "Calistibro 30",
+  "short_name": "Calistibro",
+  "description": "Centro de control y diario de progreso para tu programa de calistenia en casa de 30 días.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0C0E10",
+  "theme_color": "#0C0E10",
+  "lang": "es",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
