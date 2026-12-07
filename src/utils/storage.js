@@ -31,7 +31,7 @@ export function createInitialState() {
   };
 }
 
-function normalizeState(raw) {
+export function normalizeState(raw) {
   const base = createInitialState();
   if (!raw || typeof raw !== 'object') return base;
 

@@ -4,6 +4,11 @@ import { exportStateAsJSON, parseImportedJSON } from '../utils/storage.js';
 
 export default function SettingsModal({
   state,
+  user,
+  syncStatus,
+  syncError,
+  onSignInGoogle,
+  onSignOutGoogle,
   onUpdateSettings,
   onImportState,
   onResetAll,
@@ -20,6 +25,8 @@ export default function SettingsModal({
   const [modelsFeedback, setModelsFeedback] = useState({ type: '', text: '' });
   const [showKey, setShowKey] = useState(false);
   const [importFeedback, setImportFeedback] = useState({ type: '', text: '' });
+  const [authLoading, setAuthLoading] = useState(false);
+  const [authError, setAuthError] = useState('');
   const [confirmReset, setConfirmReset] = useState(false);
   const fileInputRef = useRef(null);
 
@@ -56,6 +63,18 @@ export default function SettingsModal({
       });
     } finally {
       setLoadingModels(false);
+    }
+  };
+
+  const handleGoogleSignIn = async () => {
+    setAuthLoading(true);
+    setAuthError('');
+    try {
+      await onSignInGoogle();
+    } catch (err) {
+      setAuthError(err?.message || 'No se pudo iniciar sesión con Google.');
+    } finally {
+      setAuthLoading(false);
     }
   };
 
@@ -114,6 +133,48 @@ export default function SettingsModal({
           >
             Cerrar
           </button>
+        </div>
+
+        <div className="mt-5 rounded-xl border border-[#232830] bg-[#0C0E10] p-4">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="text-sm font-medium text-[#ECEFF4]">
+                Sincronización en la nube (Google)
+              </p>
+              <p className="mt-0.5 text-xs text-[#94A0B0]">
+                {user
+                  ? `Conectado como ${user.email || 'tu cuenta'} (${
+                      syncStatus === 'syncing'
+                        ? 'sincronizando...'
+                        : syncStatus === 'error'
+                        ? 'error de sincronización'
+                        : 'sincronizado'
+                    })`
+                  : 'Mantené días, notas, chat y API key sincronizados entre PC y celular.'}
+              </p>
+            </div>
+            {user ? (
+              <button
+                type="button"
+                onClick={onSignOutGoogle}
+                className="min-h-[44px] shrink-0 rounded-lg border border-[#232830] bg-[#14171B] px-3.5 text-xs font-medium text-[#94A0B0] hover:text-[#ECEFF4]"
+              >
+                Cerrar sesión
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleGoogleSignIn}
+                disabled={authLoading}
+                className="min-h-[44px] shrink-0 rounded-lg bg-emerald-500 px-4 text-xs font-semibold text-[#08130E] hover:bg-emerald-400 disabled:opacity-60"
+              >
+                {authLoading ? 'Conectando...' : 'Conectar con Google'}
+              </button>
+            )}
+          </div>
+          {(authError || syncError) && (
+            <p className="mt-2 text-xs text-rose-400">{authError || syncError}</p>
+          )}
         </div>
 
         <form onSubmit={handleSave} className="mt-5 space-y-5">

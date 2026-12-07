@@ -1,0 +1,91 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: users
+    // Document ID: {userId} (must match request.auth.uid)
+    // Fields:
+    //   - version: int (required, must equal 1)
+    //   - settings: map (required, size <= 10)
+    //       - startDate: string (required, max 50 chars)
+    //       - reminderTime: string (required, max 20 chars)
+    //       - geminiApiKey: string (required, max 200 chars)
+    //       - geminiModel: string (required, max 100 chars)
+    //   - days: map (required, size <= 30)
+    //   - chatHistory: list (required, size <= 60)
+    //   - updatedAt: string (required, max 50 chars)
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function isValidString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidUserSettings(settings) {
+      return settings is map &&
+             settings.size() <= 10 &&
+             settings.keys().hasAll(['startDate', 'reminderTime', 'geminiApiKey', 'geminiModel']) &&
+             isValidString(settings.startDate, 50) &&
+             isValidString(settings.reminderTime, 20) &&
+             isValidString(settings.geminiApiKey, 200) &&
+             isValidString(settings.geminiModel, 100);
+    }
+
+    function isValidUserDocument(data) {
+      let allowedFields = ['version', 'settings', 'days', 'chatHistory', 'updatedAt'];
+      return hasRequiredFields(data, allowedFields) &&
+             hasOnlyAllowedFields(data, allowedFields) &&
+             data.version is int &&
+             data.version == 1 &&
+             isValidUserSettings(data.settings) &&
+             data.days is map &&
+             data.days.size() <= 30 &&
+             data.chatHistory is list &&
+             data.chatHistory.size() <= 60 &&
+             isValidString(data.updatedAt, 50);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    match /users/{userId} {
+      allow read, delete: if isOwner(userId);
+      allow create, update: if isOwner(userId) && isValidUserDocument(request.resource.data);
+    }
+
+    // Default deny all other paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

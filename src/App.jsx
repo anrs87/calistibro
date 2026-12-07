@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import AnalyticsPanel from './components/AnalyticsPanel.jsx';
 import CalendarGrid from './components/CalendarGrid.jsx';
 import CoachDrawer from './components/CoachDrawer.jsx';
@@ -6,19 +6,107 @@ import DayLogModal from './components/DayLogModal.jsx';
 import Header from './components/Header.jsx';
 import SettingsModal from './components/SettingsModal.jsx';
 import { computeAnalytics } from './utils/analytics.js';
-import { createInitialState, loadState, saveState } from './utils/storage.js';
+import {
+  saveUserDoc,
+  signInWithGoogle,
+  signOutUser,
+  subscribeAuth,
+  subscribeUserDoc,
+} from './utils/firebase.js';
+import { createInitialState, loadState, normalizeState, saveState } from './utils/storage.js';
 
 export default function App() {
   const [state, setState] = useState(() => loadState());
+  const [user, setUser] = useState(null);
+  const [syncStatus, setSyncStatus] = useState('local');
+  const [syncError, setSyncError] = useState('');
   const [selectedDay, setSelectedDay] = useState(null);
   const [coachOpen, setCoachOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [pendingCoachPrompt, setPendingCoachPrompt] = useState('');
   const [toast, setToast] = useState('');
+  const stateRef = useRef(state);
 
   useEffect(() => {
+    stateRef.current = state;
     saveState(state);
   }, [state]);
+
+  const showToast = useCallback((msg) => {
+    setToast(msg);
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(''), 2800);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  // Autenticación Firebase
+  useEffect(() => {
+    const unsub = subscribeAuth((nextUser) => {
+      setUser(nextUser);
+      if (!nextUser) {
+        setSyncStatus('local');
+        setSyncError('');
+      }
+    });
+    return () => unsub();
+  }, []);
+
+  // Suscripción en tiempo real a Firestore cuando hay sesión iniciada
+  useEffect(() => {
+    if (!user) return undefined;
+    setSyncStatus('syncing');
+    setSyncError('');
+
+    const unsub = subscribeUserDoc(
+      user.uid,
+      async (remoteData) => {
+        if (remoteData) {
+          const normalized = normalizeState(remoteData);
+          setState(normalized);
+          setSyncStatus('synced');
+        } else {
+          try {
+            await saveUserDoc(user.uid, stateRef.current);
+            setSyncStatus('synced');
+          } catch (err) {
+            setSyncStatus('error');
+            setSyncError(err?.message || 'No se pudo inicializar la nube.');
+          }
+        }
+      },
+      (err) => {
+        setSyncStatus('error');
+        setSyncError(err?.message || 'Error al sincronizar con Firestore.');
+      }
+    );
+
+    return () => unsub();
+  }, [user]);
+
+  const commitState = useCallback(
+    (updater) => {
+      setState((prev) => {
+        const next = typeof updater === 'function' ? updater(prev) : updater;
+        if (user) {
+          setSyncStatus('syncing');
+          saveUserDoc(user.uid, next)
+            .then(() => {
+              setSyncStatus('synced');
+              setSyncError('');
+            })
+            .catch((err) => {
+              setSyncStatus('error');
+              setSyncError(err?.message || 'No se pudo guardar en la nube.');
+            });
+        }
+        return next;
+      });
+    },
+    [user]
+  );
 
   const analytics = useMemo(
     () => computeAnalytics(state.days, state.settings.startDate),
@@ -35,18 +123,8 @@ export default function App() {
     }
   }, [analytics.rawCurrentDay]);
 
-  const showToast = useCallback((msg) => {
-    setToast(msg);
-  }, []);
-
-  useEffect(() => {
-    if (!toast) return;
-    const t = setTimeout(() => setToast(''), 2800);
-    return () => clearTimeout(t);
-  }, [toast]);
-
   const handleSaveDay = (dayNumber, entry) => {
-    setState((prev) => ({
+    commitState((prev) => ({
       ...prev,
       days: {
         ...prev.days,
@@ -58,7 +136,7 @@ export default function App() {
   };
 
   const handleClearDay = (dayNumber) => {
-    setState((prev) => {
+    commitState((prev) => {
       const nextDays = { ...prev.days };
       delete nextDays[String(dayNumber)];
       return { ...prev, days: nextDays };
@@ -68,7 +146,7 @@ export default function App() {
   };
 
   const handleUpdateSettings = (nextSettings) => {
-    setState((prev) => ({
+    commitState((prev) => ({
       ...prev,
       settings: {
         ...prev.settings,
@@ -78,30 +156,38 @@ export default function App() {
     showToast('Ajustes guardados.');
   };
 
-  const handleAddMessages = useCallback((newMessages) => {
-    setState((prev) => ({
-      ...prev,
-      chatHistory: [...prev.chatHistory, ...newMessages].slice(-60),
-    }));
-  }, []);
+  const handleAddMessages = useCallback(
+    (newMessages) => {
+      commitState((prev) => ({
+        ...prev,
+        chatHistory: [...prev.chatHistory, ...newMessages].slice(-60),
+      }));
+    },
+    [commitState]
+  );
 
   const handleClearHistory = () => {
-    setState((prev) => ({ ...prev, chatHistory: [] }));
+    commitState((prev) => ({ ...prev, chatHistory: [] }));
   };
 
   const handleImportState = (imported) => {
-    setState(imported);
+    commitState(imported);
     showToast('Datos importados.');
   };
 
   const handleResetAll = () => {
-    setState(createInitialState());
+    commitState(createInitialState());
     showToast('Progreso reiniciado.');
   };
 
   const handleAskCoachAboutAlert = (prompt) => {
     setPendingCoachPrompt(prompt);
     setCoachOpen(true);
+  };
+
+  const handleSignOutGoogle = async () => {
+    await signOutUser();
+    showToast('Sesión cerrada.');
   };
 
   const userContext = `Día actual: ${
@@ -115,6 +201,8 @@ export default function App() {
       <Header
         analytics={analytics}
         settings={state.settings}
+        user={user}
+        syncStatus={syncStatus}
         onOpenTodayLog={(day) => setSelectedDay(day)}
         onOpenCoach={() => setCoachOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
@@ -182,6 +270,11 @@ export default function App() {
       {settingsOpen && (
         <SettingsModal
           state={state}
+          user={user}
+          syncStatus={syncStatus}
+          syncError={syncError}
+          onSignInGoogle={signInWithGoogle}
+          onSignOutGoogle={handleSignOutGoogle}
           onUpdateSettings={handleUpdateSettings}
           onImportState={handleImportState}
           onResetAll={handleResetAll}

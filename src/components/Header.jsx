@@ -3,6 +3,8 @@ import { formatShortDate } from '../utils/dates.js';
 export default function Header({
   analytics,
   settings,
+  user,
+  syncStatus,
   onOpenTodayLog,
   onOpenCoach,
   onOpenSettings,
@@ -58,7 +60,13 @@ export default function Header({
               onClick={onOpenSettings}
               className="min-h-[44px] rounded-lg border border-[#232830] bg-[#14171B] px-3.5 text-sm font-medium text-[#94A0B0] transition-colors hover:border-[#374151] hover:bg-[#1B1F25] hover:text-[#ECEFF4] active:scale-[0.99]"
             >
-              Ajustes
+              {user
+                ? syncStatus === 'syncing'
+                  ? 'Sincronizando...'
+                  : syncStatus === 'error'
+                  ? 'Error nube'
+                  : 'Nube activa'
+                : 'Ajustes'}
             </button>
           </div>
         </div>
