@@ -1,7 +1,9 @@
-import { formatShortDate } from '../utils/dates.js';
+import { formatLongDate, formatMonthTitle } from '../utils/dates.js';
 
 export default function Header({
   analytics,
+  todayISO,
+  activeMonth,
   settings,
   user,
   syncStatus,
@@ -9,25 +11,11 @@ export default function Header({
   onOpenCoach,
   onOpenSettings,
 }) {
-  const { rawCurrentDay, currentDay, streak, completedCount, partialCount, overallProgressPct } =
+  const { totalDaysInMonth, streak, completedCount, partialCount, overallProgressPct } =
     analytics;
 
-  let dayHeading = `Día ${currentDay} de 30`;
-  let subLabel = `Recordatorio diario ${settings.reminderTime} h`;
-  let primaryActionDay = currentDay;
-  let primaryLabel = `Registrar Día ${currentDay}`;
-
-  if (rawCurrentDay < 1) {
-    dayHeading = 'Programa listo';
-    subLabel = `Inicia el ${formatShortDate(settings.startDate)} a las ${settings.reminderTime} h`;
-    primaryActionDay = 1;
-    primaryLabel = 'Previsualizar Día 1';
-  } else if (rawCurrentDay > 30) {
-    dayHeading = 'Ciclo de 30 días completo';
-    subLabel = `Iniciado el ${formatShortDate(settings.startDate)}`;
-    primaryActionDay = 30;
-    primaryLabel = 'Revisar Día 30';
-  }
+  const dayHeading = formatMonthTitle(activeMonth);
+  const subLabel = `${formatLongDate(todayISO)} · Recordatorio ${settings.reminderTime} h`;
 
   return (
     <header className="border-b border-[#232830] bg-[#0C0E10]">
@@ -41,7 +29,7 @@ export default function Header({
             />
             <div>
               <h1 className="text-base font-semibold tracking-tight text-[#ECEFF4] sm:text-lg">
-                Calistibro 30
+                Calistibro
               </h1>
               <p className="text-xs text-[#94A0B0]">15 minutos diarios en casa</p>
             </div>
@@ -87,18 +75,18 @@ export default function Header({
 
             <button
               type="button"
-              onClick={() => onOpenTodayLog(primaryActionDay)}
+              onClick={() => onOpenTodayLog(todayISO)}
               className="min-h-[44px] w-full rounded-lg bg-emerald-500 px-5 py-2.5 text-sm font-semibold text-[#08130E] transition-colors hover:bg-emerald-400 active:scale-[0.99] sm:w-auto"
             >
-              {primaryLabel}
+              Registrar hoy
             </button>
           </div>
 
           <div className="mt-4">
             <div className="mb-1.5 flex items-center justify-between text-xs text-[#94A0B0]">
-              <span>Progreso general completado</span>
+              <span>Progreso de {dayHeading}</span>
               <span className="font-mono-num text-[#ECEFF4]">
-                {completedCount}/30 días ({overallProgressPct}%)
+                {completedCount}/{totalDaysInMonth} días ({overallProgressPct}%)
                 {partialCount > 0 ? ` · ${partialCount} parcial` : ''}
               </span>
             </div>
@@ -108,7 +96,7 @@ export default function Header({
               aria-valuenow={overallProgressPct}
               aria-valuemin={0}
               aria-valuemax={100}
-              aria-label="Progreso general del programa de 30 días"
+              aria-label={`Progreso de ${dayHeading}`}
             >
               <div
                 className="h-full rounded-full bg-emerald-500 transition-all duration-300"

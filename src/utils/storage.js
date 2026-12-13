@@ -1,6 +1,9 @@
-import { getTodayISO, getTomorrowISO } from './dates.js';
+import { getDayDate, getTodayISO, getTomorrowISO } from './dates.js';
 
 export const STORAGE_KEY = 'calistibro_v1';
+
+const VALID_STATUSES = ['completed', 'partial', 'missed', 'pending'];
+const VALID_PAIN = ['shoulders', 'knees', 'wrists', 'lumbar', 'none'];
 
 export const REASON_OPTIONS = [
   { id: 'morning_time', label: 'Falta de tiempo matutino' },
@@ -19,15 +22,36 @@ export const JOINT_OPTIONS = [
 
 export function createInitialState() {
   return {
-    version: 1,
+    version: 2,
     settings: {
       startDate: getTomorrowISO(),
       reminderTime: '08:00',
       geminiApiKey: '',
       geminiModel: 'gemini-3.8-flash',
     },
-    days: {},
+    entries: {},
     chatHistory: [],
+  };
+}
+
+function normalizeEntry(entry) {
+  if (!entry || typeof entry !== 'object') return null;
+  const status = VALID_STATUSES.includes(entry.status) ? entry.status : null;
+  const routineText = typeof entry.routineText === 'string' ? entry.routineText : '';
+  const routineImage = typeof entry.routineImage === 'string' ? entry.routineImage : '';
+  if (!status && !routineText && !routineImage) return null;
+
+  return {
+    status: status || 'pending',
+    reason: typeof entry.reason === 'string' ? entry.reason : '',
+    reasonOther: typeof entry.reasonOther === 'string' ? entry.reasonOther : '',
+    notes: typeof entry.notes === 'string' ? entry.notes : '',
+    pain: Array.isArray(entry.pain)
+      ? entry.pain.filter((p) => VALID_PAIN.includes(p))
+      : ['none'],
+    routineText,
+    routineImage,
+    updatedAt: typeof entry.updatedAt === 'string' ? entry.updatedAt : new Date().toISOString(),
   };
 }
 
@@ -36,33 +60,40 @@ export function normalizeState(raw) {
   if (!raw || typeof raw !== 'object') return base;
 
   const settings = raw.settings && typeof raw.settings === 'object' ? raw.settings : {};
-  const days = raw.days && typeof raw.days === 'object' ? raw.days : {};
+  const rawEntries = raw.entries && typeof raw.entries === 'object' ? raw.entries : {};
+  const rawDays = raw.days && typeof raw.days === 'object' ? raw.days : {};
   const chatHistory = Array.isArray(raw.chatHistory) ? raw.chatHistory : [];
 
-  const normalizedDays = {};
-  for (let i = 1; i <= 30; i += 1) {
-    const entry = days[String(i)] || days[i];
-    if (entry && typeof entry === 'object' && ['completed', 'partial', 'missed'].includes(entry.status)) {
-      normalizedDays[String(i)] = {
-        status: entry.status,
-        reason: typeof entry.reason === 'string' ? entry.reason : '',
-        reasonOther: typeof entry.reasonOther === 'string' ? entry.reasonOther : '',
-        notes: typeof entry.notes === 'string' ? entry.notes : '',
-        pain: Array.isArray(entry.pain)
-          ? entry.pain.filter((p) => ['shoulders', 'knees', 'wrists', 'lumbar', 'none'].includes(p))
-          : ['none'],
-        updatedAt: typeof entry.updatedAt === 'string' ? entry.updatedAt : new Date().toISOString(),
-      };
+  const startDate =
+    typeof settings.startDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(settings.startDate)
+      ? settings.startDate
+      : base.settings.startDate;
+
+  const normalizedEntries = {};
+  for (const [key, value] of Object.entries(rawEntries)) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) continue;
+    const normalized = normalizeEntry(value);
+    if (normalized) {
+      normalizedEntries[key] = normalized;
+    }
+  }
+
+  // Migración retrocompatible desde v1 (days: 1..30) si aún no existen entries
+  if (Object.keys(normalizedEntries).length === 0 && Object.keys(rawDays).length > 0) {
+    for (let i = 1; i <= 30; i += 1) {
+      const entry = rawDays[String(i)] || rawDays[i];
+      const normalized = normalizeEntry(entry);
+      if (normalized) {
+        const dateISO = getDayDate(startDate, i);
+        normalizedEntries[dateISO] = normalized;
+      }
     }
   }
 
   return {
-    version: 1,
+    version: 2,
     settings: {
-      startDate:
-        typeof settings.startDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(settings.startDate)
-          ? settings.startDate
-          : base.settings.startDate,
+      startDate,
       reminderTime:
         typeof settings.reminderTime === 'string' && /^\d{2}:\d{2}$/.test(settings.reminderTime)
           ? settings.reminderTime
@@ -73,7 +104,7 @@ export function normalizeState(raw) {
           ? settings.geminiModel
           : 'gemini-3.8-flash',
     },
-    days: normalizedDays,
+    entries: normalizedEntries,
     chatHistory: chatHistory
       .filter(
         (m) =>
@@ -122,7 +153,7 @@ export function parseImportedJSON(text) {
   if (!parsed || typeof parsed !== 'object') {
     throw new Error('El archivo no contiene un objeto JSON válido.');
   }
-  if (!parsed.settings && !parsed.days) {
+  if (!parsed.settings && !parsed.entries && !parsed.days) {
     throw new Error('El archivo no coincide con el formato de respaldo de Calistibro.');
   }
   return normalizeState(parsed);

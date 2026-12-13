@@ -1,57 +1,85 @@
-import { getCurrentProgramDay, getDayDate, getWeekdayIndex, getWeekdayName } from './dates.js';
+import {
+  addDays,
+  formatShortDate,
+  getCurrentMonthKey,
+  getMonthDates,
+  getMonthKey,
+  getWeekdayIndex,
+  getWeekdayName,
+} from './dates.js';
 import { REASON_OPTIONS } from './storage.js';
 
 function getReasonLabel(id) {
   return REASON_OPTIONS.find((r) => r.id === id)?.label || '';
 }
 
-export function computeAnalytics(days, startDate) {
-  const rawCurrentDay = getCurrentProgramDay(startDate);
-  const currentDay = Math.max(0, Math.min(30, rawCurrentDay));
+function isExecutedStatus(status) {
+  return status === 'completed' || status === 'partial';
+}
+
+export function computeAnalytics(entries, monthKey, todayISO) {
+  const safeEntries = entries && typeof entries === 'object' ? entries : {};
+  const currentMonthKey = getMonthKey(todayISO) || getCurrentMonthKey();
+  const monthDates = getMonthDates(monthKey);
+  const totalDaysInMonth = monthDates.length;
+  const isCurrentMonth = monthKey === currentMonthKey;
+  const isPastMonth = monthKey < currentMonthKey;
 
   let completedCount = 0;
   let partialCount = 0;
   let missedCount = 0;
   let loggedCount = 0;
-  let highestLoggedDay = 0;
+  let highestLoggedDayOfMonth = 0;
+  const monthNotes = [];
 
-  for (let d = 1; d <= 30; d += 1) {
-    const entry = days[String(d)];
-    if (!entry) continue;
-    loggedCount += 1;
-    highestLoggedDay = d;
-    if (entry.status === 'completed') completedCount += 1;
-    else if (entry.status === 'partial') partialCount += 1;
-    else if (entry.status === 'missed') missedCount += 1;
-  }
+  monthDates.forEach((dateISO, idx) => {
+    const entry = safeEntries[dateISO];
+    if (!entry) return;
+
+    if (entry.notes && entry.notes.trim()) {
+      monthNotes.push({
+        dateISO,
+        status: entry.status || 'pending',
+        notes: entry.notes.trim(),
+      });
+    }
+
+    if (entry.status === 'completed' || entry.status === 'partial' || entry.status === 'missed') {
+      loggedCount += 1;
+      highestLoggedDayOfMonth = idx + 1;
+      if (entry.status === 'completed') completedCount += 1;
+      else if (entry.status === 'partial') partialCount += 1;
+      else if (entry.status === 'missed') missedCount += 1;
+    }
+  });
 
   const executedCount = completedCount + partialCount;
-  const elapsedDays = Math.max(currentDay, highestLoggedDay);
-  const overallProgressPct = Math.round((completedCount / 30) * 100);
+  let elapsedDays = 0;
+  if (isPastMonth) {
+    elapsedDays = totalDaysInMonth;
+  } else if (isCurrentMonth) {
+    const todayDayOfMonth = Number(todayISO.slice(8, 10)) || 0;
+    elapsedDays = Math.max(todayDayOfMonth, highestLoggedDayOfMonth);
+  }
+
+  const overallProgressPct =
+    totalDaysInMonth > 0 ? Math.round((completedCount / totalDaysInMonth) * 100) : 0;
   const realCompletionRate =
     elapsedDays > 0 ? Math.round((executedCount / elapsedDays) * 100) : null;
 
-  // Racha consecutiva: cuenta hacia atrás desde el último día activo (currentDay o highestLoggedDay)
+  // Racha consecutiva global hacia atrás desde hoy (o ayer si hoy aún no tiene registro completado/parcial)
   let streak = 0;
-  const anchorDay = Math.max(currentDay, highestLoggedDay);
-  if (anchorDay >= 1) {
-    let cursor = anchorDay;
-    // Si el día actual aún está pendiente (sin registro hoy), la racha se evalúa hasta ayer
-    if (cursor === currentDay && !days[String(cursor)] && cursor > 1) {
-      cursor -= 1;
-    }
-    while (cursor >= 1) {
-      const entry = days[String(cursor)];
-      if (entry && (entry.status === 'completed' || entry.status === 'partial')) {
-        streak += 1;
-        cursor -= 1;
-      } else {
-        break;
-      }
-    }
+  let cursor = todayISO;
+  const todayEntry = safeEntries[cursor];
+  if (!todayEntry || !isExecutedStatus(todayEntry.status)) {
+    cursor = addDays(cursor, -1);
+  }
+  while (safeEntries[cursor] && isExecutedStatus(safeEntries[cursor].status)) {
+    streak += 1;
+    cursor = addDays(cursor, -1);
   }
 
-  // Diagnóstico de fricción por día de la semana
+  // Diagnóstico de fricción por día de la semana dentro del mes
   const weekdayStats = Array.from({ length: 7 }, (_, idx) => ({
     idx,
     name: getWeekdayName(idx),
@@ -60,10 +88,11 @@ export function computeAnalytics(days, startDate) {
     reasons: {},
   }));
 
-  for (let d = 1; d <= 30; d += 1) {
-    const entry = days[String(d)];
+  for (const dateISO of monthDates) {
+    const entry = safeEntries[dateISO];
     if (!entry) continue;
-    const dateISO = getDayDate(startDate, d);
+    if (!['completed', 'partial', 'missed'].includes(entry.status)) continue;
+
     const wd = getWeekdayIndex(dateISO);
     const bucket = weekdayStats[wd];
     bucket.total += 1;
@@ -102,31 +131,37 @@ export function computeAnalytics(days, startDate) {
     };
   }
 
-  // Alerta biomecánica: molestias lumbares o de rodillas 2 días seguidos
+  // Alerta biomecánica: molestias lumbares o de rodillas 2 días seguidos en el mes
   const biomechanicalAlerts = [];
-  for (let d = 1; d < 30; d += 1) {
-    const prev = days[String(d)];
-    const next = days[String(d + 1)];
+  for (let i = 0; i < monthDates.length - 1; i += 1) {
+    const prevDate = monthDates[i];
+    const nextDate = monthDates[i + 1];
+    const prev = safeEntries[prevDate];
+    const next = safeEntries[nextDate];
     if (!prev || !next) continue;
 
     const prevPain = prev.pain || [];
     const nextPain = next.pain || [];
 
     if (prevPain.includes('lumbar') && nextPain.includes('lumbar')) {
+      const prevLabel = formatShortDate(prevDate);
+      const nextLabel = formatShortDate(nextDate);
       biomechanicalAlerts.push({
         joint: 'lumbar',
         jointLabel: 'Lumbar',
-        days: [d, d + 1],
-        message: `Registraste molestia lumbar dos días seguidos (Días ${d} y ${d + 1}). Revisá la alineación de la pelvis y reducí el rango de movimiento antes de la próxima sesión.`,
+        dates: [prevLabel, nextLabel],
+        message: `Registraste molestia lumbar dos días seguidos (${prevLabel} y ${nextLabel}). Revisá la alineación de la pelvis y reducí el rango de movimiento antes de la próxima sesión.`,
       });
     }
 
     if (prevPain.includes('knees') && nextPain.includes('knees')) {
+      const prevLabel = formatShortDate(prevDate);
+      const nextLabel = formatShortDate(nextDate);
       biomechanicalAlerts.push({
         joint: 'knees',
         jointLabel: 'Rodillas',
-        days: [d, d + 1],
-        message: `Registraste molestia en rodillas dos días seguidos (Días ${d} y ${d + 1}). Revisá la postura al bajar (rodillas alineadas con la punta del pie) o reducí la profundidad.`,
+        dates: [prevLabel, nextLabel],
+        message: `Registraste molestia en rodillas dos días seguidos (${prevLabel} y ${nextLabel}). Revisá la postura al bajar (rodillas alineadas con la punta del pie) o reducí la profundidad.`,
       });
     }
   }
@@ -136,9 +171,19 @@ export function computeAnalytics(days, startDate) {
       ? biomechanicalAlerts[biomechanicalAlerts.length - 1]
       : null;
 
+  const monthSet = new Set([currentMonthKey]);
+  for (const dateISO of Object.keys(safeEntries)) {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(dateISO)) {
+      monthSet.add(getMonthKey(dateISO));
+    }
+  }
+  const availableMonths = Array.from(monthSet).sort((a, b) => b.localeCompare(a));
+
   return {
-    rawCurrentDay,
-    currentDay,
+    monthKey,
+    totalDaysInMonth,
+    isCurrentMonth,
+    isPastMonth,
     elapsedDays,
     completedCount,
     partialCount,
@@ -150,5 +195,7 @@ export function computeAnalytics(days, startDate) {
     streak,
     frictionInsight,
     biomechanicalAlert: latestBiomechanicalAlert,
+    monthNotes,
+    availableMonths,
   };
 }

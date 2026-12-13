@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { formatLongDate, getDayDate } from '../utils/dates.js';
+import { formatLongDate } from '../utils/dates.js';
 import { JOINT_OPTIONS, REASON_OPTIONS } from '../utils/storage.js';
 
 const STATUS_CHOICES = [
@@ -21,11 +21,41 @@ const STATUS_CHOICES = [
     desc: 'Día omitido',
     activeClass: 'border-rose-500 bg-rose-950/40 text-rose-200',
   },
+  {
+    id: 'pending',
+    title: 'Solo rutina',
+    desc: 'Guardar sin marcar aún',
+    activeClass: 'border-sky-500 bg-sky-950/40 text-sky-200',
+  },
 ];
 
+function compressImageFile(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('No se pudo leer la imagen.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Formato de imagen no compatible.'));
+      img.onload = () => {
+        const maxWidth = 900;
+        const scale = img.width > maxWidth ? maxWidth / img.width : 1;
+        const width = Math.round(img.width * scale);
+        const height = Math.round(img.height * scale);
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, width, height);
+        resolve(canvas.toDataURL('image/jpeg', 0.72));
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
 export default function DayLogModal({
-  dayNumber,
-  startDate,
+  dateISO,
   initialEntry,
   onSave,
   onClear,
@@ -35,6 +65,9 @@ export default function DayLogModal({
   const [reason, setReason] = useState(initialEntry?.reason || '');
   const [reasonOther, setReasonOther] = useState(initialEntry?.reasonOther || '');
   const [notes, setNotes] = useState(initialEntry?.notes || '');
+  const [routineText, setRoutineText] = useState(initialEntry?.routineText || '');
+  const [routineImage, setRoutineImage] = useState(initialEntry?.routineImage || '');
+  const [imageError, setImageError] = useState('');
   const [pain, setPain] = useState(
     initialEntry?.pain && initialEntry.pain.length > 0 ? initialEntry.pain : ['none']
   );
@@ -48,6 +81,32 @@ export default function DayLogModal({
   }, [onClose]);
 
   const showReasonMenu = status === 'partial' || status === 'missed';
+
+  const handleImageFile = async (file) => {
+    if (!file || !file.type.startsWith('image/')) return;
+    setImageError('');
+    try {
+      const compressed = await compressImageFile(file);
+      setRoutineImage(compressed);
+    } catch (err) {
+      setImageError(err?.message || 'No se pudo procesar la imagen.');
+    }
+  };
+
+  const handlePaste = (e) => {
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    for (const item of items) {
+      if (item.type.startsWith('image/')) {
+        const file = item.getAsFile();
+        if (file) {
+          e.preventDefault();
+          handleImageFile(file);
+          break;
+        }
+      }
+    }
+  };
 
   const togglePain = (id) => {
     if (id === 'none') {
@@ -66,17 +125,19 @@ export default function DayLogModal({
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    onSave(dayNumber, {
+    onSave(dateISO, {
       status,
       reason: showReasonMenu ? reason : '',
       reasonOther: showReasonMenu && reason === 'other' ? reasonOther.trim() : '',
       notes: notes.trim(),
       pain,
+      routineText: routineText.trim(),
+      routineImage,
       updatedAt: new Date().toISOString(),
     });
   };
 
-  const dateText = formatLongDate(getDayDate(startDate, dayNumber));
+  const dateText = formatLongDate(dateISO);
 
   return (
     <div
@@ -84,6 +145,7 @@ export default function DayLogModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="day-modal-title"
+      onPaste={handlePaste}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -91,9 +153,9 @@ export default function DayLogModal({
       <div className="safe-bottom max-h-[92dvh] w-full overflow-y-auto rounded-t-2xl border border-[#232830] bg-[#14171B] p-5 sm:max-w-lg sm:rounded-2xl sm:p-6">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <p className="text-xs font-medium text-[#94A0B0]">{dateText}</p>
+            <p className="text-xs font-medium text-[#94A0B0]">{dateISO}</p>
             <h2 id="day-modal-title" className="mt-0.5 text-xl font-semibold text-[#ECEFF4]">
-              Registro del Día {dayNumber}
+              {dateText}
             </h2>
           </div>
           <button
@@ -111,7 +173,7 @@ export default function DayLogModal({
             <legend className="mb-2 text-sm font-medium text-[#ECEFF4]">
               Estado de cumplimiento
             </legend>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            <div className="grid grid-cols-2 gap-2">
               {STATUS_CHOICES.map((choice) => {
                 const selected = status === choice.id;
                 return (
@@ -221,11 +283,57 @@ export default function DayLogModal({
             />
           </div>
 
+          <div className="rounded-xl border border-[#232830] bg-[#0C0E10] p-3.5">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <label htmlFor="day-routine" className="text-sm font-medium text-[#ECEFF4]">
+                Rutina del día (Gemini Task)
+              </label>
+              <label className="cursor-pointer rounded-lg border border-[#232830] bg-[#14171B] px-2.5 py-1 text-xs font-medium text-[#94A0B0] hover:text-[#ECEFF4]">
+                Subir imagen
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) handleImageFile(file);
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+            </div>
+            <textarea
+              id="day-routine"
+              rows={4}
+              value={routineText}
+              onChange={(e) => setRoutineText(e.target.value)}
+              placeholder="Pegá acá la rutina que te envió Gemini Task (ejercicios, series, vueltas). También podés pegar la imagen directo con Ctrl+V."
+              className="w-full rounded-lg border border-[#232830] bg-[#14171B] p-3 text-sm text-[#ECEFF4] placeholder:text-[#5E6A7D]"
+            />
+            {imageError && <p className="mt-1.5 text-xs text-rose-400">{imageError}</p>}
+            {routineImage && (
+              <div className="mt-3 space-y-2">
+                <img
+                  src={routineImage}
+                  alt={`Rutina del ${dateText}`}
+                  className="max-h-64 w-full rounded-lg border border-[#232830] object-contain bg-[#14171B]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setRoutineImage('')}
+                  className="rounded-lg border border-[#232830] px-3 py-1.5 text-xs font-medium text-[#94A0B0] hover:border-rose-800 hover:text-rose-300"
+                >
+                  Quitar imagen
+                </button>
+              </div>
+            )}
+          </div>
+
           <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:items-center sm:justify-between">
             {initialEntry ? (
               <button
                 type="button"
-                onClick={() => onClear(dayNumber)}
+                onClick={() => onClear(dateISO)}
                 className="min-h-[44px] rounded-lg border border-[#232830] bg-transparent px-4 text-sm font-medium text-[#94A0B0] hover:border-rose-800 hover:text-rose-300"
               >
                 Limpiar día

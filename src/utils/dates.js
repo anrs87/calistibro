@@ -23,6 +23,21 @@ const MONTHS_SHORT_ES = [
   'dic',
 ];
 
+const MONTHS_LONG_ES = [
+  'Enero',
+  'Febrero',
+  'Marzo',
+  'Abril',
+  'Mayo',
+  'Junio',
+  'Julio',
+  'Agosto',
+  'Septiembre',
+  'Octubre',
+  'Noviembre',
+  'Diciembre',
+];
+
 export function toLocalISO(date) {
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, '0');
@@ -87,4 +102,46 @@ export function formatLongDate(iso) {
   const day = d.getDate();
   const month = MONTHS_SHORT_ES[d.getMonth()];
   return `${weekday.charAt(0).toUpperCase() + weekday.slice(1)} ${day} ${month}`;
+}
+
+export function getMonthKey(iso) {
+  if (typeof iso === 'string' && /^\d{4}-\d{2}/.test(iso)) {
+    return iso.slice(0, 7);
+  }
+  return getTodayISO().slice(0, 7);
+}
+
+export function getCurrentMonthKey() {
+  return getMonthKey(getTodayISO());
+}
+
+export function getDaysInMonth(monthKey) {
+  const [y, m] = monthKey.split('-').map(Number);
+  return new Date(y, m, 0).getDate();
+}
+
+export function getMonthDates(monthKey) {
+  const count = getDaysInMonth(monthKey);
+  return Array.from({ length: count }, (_, idx) => {
+    const day = String(idx + 1).padStart(2, '0');
+    return `${monthKey}-${day}`;
+  });
+}
+
+export function shiftMonthKey(monthKey, delta) {
+  const [y, m] = monthKey.split('-').map(Number);
+  const d = new Date(y, m - 1 + delta, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+export function formatMonthTitle(monthKey) {
+  const [y, m] = monthKey.split('-').map(Number);
+  const name = MONTHS_LONG_ES[(m || 1) - 1] || '';
+  return `${name} ${y}`;
+}
+
+export function getFirstWeekdayOffset(monthKey) {
+  const [y, m] = monthKey.split('-').map(Number);
+  const dayOfWeek = new Date(y, (m || 1) - 1, 1).getDay();
+  return (dayOfWeek + 6) % 7;
 }

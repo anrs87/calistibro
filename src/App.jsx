@@ -6,6 +6,7 @@ import DayLogModal from './components/DayLogModal.jsx';
 import Header from './components/Header.jsx';
 import SettingsModal from './components/SettingsModal.jsx';
 import { computeAnalytics } from './utils/analytics.js';
+import { formatLongDate, getMonthKey, getTodayISO } from './utils/dates.js';
 import {
   saveUserDoc,
   signInWithGoogle,
@@ -20,7 +21,9 @@ export default function App() {
   const [user, setUser] = useState(null);
   const [syncStatus, setSyncStatus] = useState('local');
   const [syncError, setSyncError] = useState('');
-  const [selectedDay, setSelectedDay] = useState(null);
+  const [todayISO, setTodayISO] = useState(() => getTodayISO());
+  const [activeMonth, setActiveMonth] = useState(() => getMonthKey(getTodayISO()));
+  const [selectedDate, setSelectedDate] = useState(null);
   const [coachOpen, setCoachOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [pendingCoachPrompt, setPendingCoachPrompt] = useState('');
@@ -108,41 +111,67 @@ export default function App() {
     [user]
   );
 
+  // Sincroniza la fecha actual al volver a la app o cambiar de día/mes
+  useEffect(() => {
+    const syncToday = () => {
+      const nextToday = getTodayISO();
+      setTodayISO((prevToday) => {
+        if (nextToday !== prevToday) {
+          const prevMonth = getMonthKey(prevToday);
+          const nextMonth = getMonthKey(nextToday);
+          setActiveMonth((curr) => (curr === prevMonth ? nextMonth : curr));
+        }
+        return nextToday;
+      });
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') syncToday();
+    };
+
+    window.addEventListener('focus', syncToday);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.removeEventListener('focus', syncToday);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, []);
+
   const analytics = useMemo(
-    () => computeAnalytics(state.days, state.settings.startDate),
-    [state.days, state.settings.startDate]
+    () => computeAnalytics(state.entries, activeMonth, todayISO),
+    [state.entries, activeMonth, todayISO]
   );
 
   // Permite abrir directo el registro desde un link de recordatorio (?log=today)
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.get('log') === 'today') {
-      const target = analytics.rawCurrentDay < 1 ? 1 : Math.min(30, analytics.rawCurrentDay);
-      setSelectedDay(target);
+      setActiveMonth(getMonthKey(todayISO));
+      setSelectedDate(todayISO);
       window.history.replaceState({}, '', window.location.pathname);
     }
-  }, [analytics.rawCurrentDay]);
+  }, [todayISO]);
 
-  const handleSaveDay = (dayNumber, entry) => {
+  const handleSaveDay = (dateISO, entry) => {
     commitState((prev) => ({
       ...prev,
-      days: {
-        ...prev.days,
-        [String(dayNumber)]: entry,
+      entries: {
+        ...prev.entries,
+        [dateISO]: entry,
       },
     }));
-    setSelectedDay(null);
-    showToast(`Día ${dayNumber} guardado.`);
+    setSelectedDate(null);
+    showToast(`${formatLongDate(dateISO)} guardado.`);
   };
 
-  const handleClearDay = (dayNumber) => {
+  const handleClearDay = (dateISO) => {
     commitState((prev) => {
-      const nextDays = { ...prev.days };
-      delete nextDays[String(dayNumber)];
-      return { ...prev, days: nextDays };
+      const nextEntries = { ...prev.entries };
+      delete nextEntries[dateISO];
+      return { ...prev, entries: nextEntries };
     });
-    setSelectedDay(null);
-    showToast(`Registro del Día ${dayNumber} limpiado.`);
+    setSelectedDate(null);
+    showToast(`Registro de ${formatLongDate(dateISO)} limpiado.`);
   };
 
   const handleUpdateSettings = (nextSettings) => {
@@ -190,35 +219,39 @@ export default function App() {
     showToast('Sesión cerrada.');
   };
 
-  const userContext = `Día actual: ${
-    analytics.rawCurrentDay < 1 ? 'previo al inicio' : `${analytics.currentDay} de 30`
-  }. Completados: ${analytics.completedCount}, Parciales: ${analytics.partialCount}, Racha: ${
-    analytics.streak
-  } días.`;
+  const userContext = `Fecha actual: ${todayISO}. Mes visto: ${activeMonth}. Completados en el mes: ${analytics.completedCount}/${analytics.totalDaysInMonth}, Parciales: ${analytics.partialCount}, Racha global: ${analytics.streak} días.`;
 
   return (
     <div className="min-h-dvh bg-[#0C0E10] text-[#ECEFF4]">
       <Header
         analytics={analytics}
+        todayISO={todayISO}
+        activeMonth={activeMonth}
         settings={state.settings}
         user={user}
         syncStatus={syncStatus}
-        onOpenTodayLog={(day) => setSelectedDay(day)}
+        onOpenTodayLog={(dateISO) => {
+          setActiveMonth(getMonthKey(dateISO));
+          setSelectedDate(dateISO);
+        }}
         onOpenCoach={() => setCoachOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
       />
 
       <main className="mx-auto max-w-4xl px-4 pb-24 sm:px-6 sm:pb-16">
         <CalendarGrid
-          days={state.days}
-          startDate={state.settings.startDate}
-          rawCurrentDay={analytics.rawCurrentDay}
-          onSelectDay={(day) => setSelectedDay(day)}
+          entries={state.entries}
+          activeMonth={activeMonth}
+          todayISO={todayISO}
+          availableMonths={analytics.availableMonths}
+          onChangeMonth={setActiveMonth}
+          onSelectDate={(dateISO) => setSelectedDate(dateISO)}
         />
 
         <AnalyticsPanel
           analytics={analytics}
           onAskCoachAboutAlert={handleAskCoachAboutAlert}
+          onSelectDate={(dateISO) => setSelectedDate(dateISO)}
         />
       </main>
 
@@ -240,14 +273,13 @@ export default function App() {
         </div>
       )}
 
-      {selectedDay !== null && (
+      {selectedDate !== null && (
         <DayLogModal
-          dayNumber={selectedDay}
-          startDate={state.settings.startDate}
-          initialEntry={state.days[String(selectedDay)] || null}
+          dateISO={selectedDate}
+          initialEntry={state.entries[selectedDate] || null}
           onSave={handleSaveDay}
           onClear={handleClearDay}
-          onClose={() => setSelectedDay(null)}
+          onClose={() => setSelectedDate(null)}
         />
       )}
 
