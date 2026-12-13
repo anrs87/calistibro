@@ -28,6 +28,7 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [pendingCoachPrompt, setPendingCoachPrompt] = useState('');
   const [toast, setToast] = useState('');
+  const [updateReg, setUpdateReg] = useState(null);
   const stateRef = useRef(state);
 
   useEffect(() => {
@@ -221,8 +222,40 @@ export default function App() {
 
   const userContext = `Fecha actual: ${todayISO}. Mes visto: ${activeMonth}. Completados en el mes: ${analytics.completedCount}/${analytics.totalDaysInMonth}, Parciales: ${analytics.partialCount}, Racha global: ${analytics.streak} días.`;
 
+  useEffect(() => {
+    const handleSwUpdate = (e) => {
+      if (e.detail?.registration) {
+        setUpdateReg(e.detail.registration);
+      }
+    };
+    window.addEventListener('calistibro:sw-update', handleSwUpdate);
+    return () => window.removeEventListener('calistibro:sw-update', handleSwUpdate);
+  }, []);
+
+  const handleApplyUpdate = () => {
+    if (updateReg?.waiting) {
+      updateReg.waiting.postMessage({ type: 'SKIP_WAITING' });
+    } else {
+      window.location.reload();
+    }
+  };
+
   return (
     <div className="min-h-dvh bg-[#0C0E10] text-[#ECEFF4]">
+      {updateReg && (
+        <div className="border-b border-emerald-700/60 bg-emerald-950/60 px-4 py-2.5 text-sm text-emerald-100">
+          <div className="mx-auto flex max-w-4xl items-center justify-between gap-3">
+            <span>Nueva versión disponible</span>
+            <button
+              type="button"
+              onClick={handleApplyUpdate}
+              className="rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-[#08130E] hover:bg-emerald-400"
+            >
+              Actualizar
+            </button>
+          </div>
+        </div>
+      )}
       <Header
         analytics={analytics}
         todayISO={todayISO}

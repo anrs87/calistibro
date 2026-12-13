@@ -28,9 +28,14 @@ export default function Header({
               className="h-9 w-9 rounded-lg border border-[#232830]"
             />
             <div>
-              <h1 className="text-base font-semibold tracking-tight text-[#ECEFF4] sm:text-lg">
-                Calistibro
-              </h1>
+              <div className="flex items-center gap-2">
+                <h1 className="text-base font-semibold tracking-tight text-[#ECEFF4] sm:text-lg">
+                  Calistibro
+                </h1>
+                <span className="font-mono-num rounded border border-[#232830] bg-[#14171B] px-1.5 py-0.5 text-[11px] text-[#94A0B0]">
+                  v2.0
+                </span>
+              </div>
               <p className="text-xs text-[#94A0B0]">15 minutos diarios en casa</p>
             </div>
           </div>
