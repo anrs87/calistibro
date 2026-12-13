@@ -29,6 +29,7 @@ const WEEKDAY_HEADERS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
 
 export default function CalendarGrid({
   entries,
+  mediaDates,
   activeMonth,
   todayISO,
   availableMonths,
@@ -149,7 +150,9 @@ export default function CalendarGrid({
             Array.isArray(entry.pain) &&
             entry.pain.some((p) => p !== 'none');
           const hasNotes = Boolean(entry?.notes?.trim());
-          const hasRoutine = Boolean(entry?.routineText?.trim() || entry?.routineImage);
+          const hasRoutine = Boolean(
+            entry?.routine || entry?.routineText?.trim() || mediaDates?.has(dateISO)
+          );
           const dateLabel = formatShortDate(dateISO);
 
           return (

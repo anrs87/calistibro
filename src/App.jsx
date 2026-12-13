@@ -7,6 +7,7 @@ import Header from './components/Header.jsx';
 import SettingsModal from './components/SettingsModal.jsx';
 import { computeAnalytics } from './utils/analytics.js';
 import { formatLongDate, getMonthKey, getTodayISO } from './utils/dates.js';
+import { listInfographicDates } from './utils/mediaDb.js';
 import {
   saveUserDoc,
   signInWithGoogle,
@@ -29,7 +30,16 @@ export default function App() {
   const [pendingCoachPrompt, setPendingCoachPrompt] = useState('');
   const [toast, setToast] = useState('');
   const [updateReg, setUpdateReg] = useState(null);
+  const [mediaDates, setMediaDates] = useState(() => new Set());
   const stateRef = useRef(state);
+
+  const refreshMediaDates = useCallback(() => {
+    listInfographicDates().then((dates) => setMediaDates(dates));
+  }, []);
+
+  useEffect(() => {
+    refreshMediaDates();
+  }, [refreshMediaDates]);
 
   useEffect(() => {
     stateRef.current = state;
@@ -165,6 +175,32 @@ export default function App() {
     showToast(`${formatLongDate(dateISO)} guardado.`);
   };
 
+  const handleImportRoutine = (targetDateISO, routine) => {
+    commitState((prev) => {
+      const existing = prev.entries[targetDateISO] || {};
+      return {
+        ...prev,
+        entries: {
+          ...prev.entries,
+          [targetDateISO]: {
+            status: existing.status || 'pending',
+            reason: existing.reason || '',
+            reasonOther: existing.reasonOther || '',
+            notes: existing.notes || '',
+            pain: Array.isArray(existing.pain) && existing.pain.length > 0 ? existing.pain : ['none'],
+            routineText: existing.routineText || '',
+            ...existing,
+            routine,
+            updatedAt: new Date().toISOString(),
+          },
+        },
+      };
+    });
+    setActiveMonth(getMonthKey(targetDateISO));
+    setSelectedDate(targetDateISO);
+    showToast(`Rutina cargada en ${formatLongDate(targetDateISO)}.`);
+  };
+
   const handleClearDay = (dateISO) => {
     commitState((prev) => {
       const nextEntries = { ...prev.entries };
@@ -274,6 +310,7 @@ export default function App() {
       <main className="mx-auto max-w-4xl px-4 pb-24 sm:px-6 sm:pb-16">
         <CalendarGrid
           entries={state.entries}
+          mediaDates={mediaDates}
           activeMonth={activeMonth}
           todayISO={todayISO}
           availableMonths={analytics.availableMonths}
@@ -311,6 +348,8 @@ export default function App() {
           dateISO={selectedDate}
           initialEntry={state.entries[selectedDate] || null}
           onSave={handleSaveDay}
+          onImportRoutine={handleImportRoutine}
+          onMediaChange={refreshMediaDates}
           onClear={handleClearDay}
           onClose={() => setSelectedDate(null)}
         />

@@ -34,12 +34,84 @@ export function createInitialState() {
   };
 }
 
+function normalizeExercise(item) {
+  if (!item || typeof item !== 'object') return null;
+  const nombre = typeof item.nombre === 'string' ? item.nombre.trim() : '';
+  if (!nombre) return null;
+
+  return {
+    nombre,
+    repeticiones: typeof item.repeticiones === 'string' ? item.repeticiones.trim() : '',
+    fase_inicial: typeof item.fase_inicial === 'string' ? item.fase_inicial.trim() : '',
+    fase_final: typeof item.fase_final === 'string' ? item.fase_final.trim() : '',
+    biomecanica: typeof item.biomecanica === 'string' ? item.biomecanica.trim() : '',
+    variante_inicial: typeof item.variante_inicial === 'string' ? item.variante_inicial.trim() : '',
+    variante_avanzada: typeof item.variante_avanzada === 'string' ? item.variante_avanzada.trim() : '',
+  };
+}
+
+export function normalizeRoutine(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const titulo = typeof raw.titulo === 'string' ? raw.titulo.trim() : '';
+  const rawEjercicios = Array.isArray(raw.ejercicios) ? raw.ejercicios : [];
+  const ejercicios = rawEjercicios.map(normalizeExercise).filter(Boolean);
+  if (!titulo || ejercicios.length === 0) return null;
+
+  const fecha =
+    typeof raw.fecha === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.fecha.trim())
+      ? raw.fecha.trim()
+      : '';
+  const dia = Number.isFinite(Number(raw.dia)) && Number(raw.dia) > 0 ? Number(raw.dia) : null;
+
+  return {
+    fecha,
+    dia,
+    titulo,
+    estructura: typeof raw.estructura === 'string' ? raw.estructura.trim() : '',
+    ejercicios,
+    dato_anatomico: typeof raw.dato_anatomico === 'string' ? raw.dato_anatomico.trim() : '',
+  };
+}
+
+export function validateAndParseRoutineJSON(rawText) {
+  const clean = typeof rawText === 'string' ? rawText.trim() : '';
+  if (!clean) {
+    throw new Error('Pegá el JSON de la rutina antes de cargarla.');
+  }
+
+  let parsed;
+  try {
+    parsed = JSON.parse(clean);
+  } catch {
+    throw new Error('El texto no es un JSON válido. Revisá llaves, comillas y comas.');
+  }
+
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('El JSON debe ser un objeto con la estructura de la rutina.');
+  }
+
+  if (typeof parsed.titulo !== 'string' || !parsed.titulo.trim()) {
+    throw new Error('Falta el campo obligatorio "titulo" en el JSON.');
+  }
+
+  if (!Array.isArray(parsed.ejercicios) || parsed.ejercicios.length === 0) {
+    throw new Error('El JSON debe incluir una lista "ejercicios" con al menos un ejercicio.');
+  }
+
+  const normalized = normalizeRoutine(parsed);
+  if (!normalized || normalized.ejercicios.length === 0) {
+    throw new Error('Cada ejercicio dentro de "ejercicios" debe incluir al menos "nombre".');
+  }
+
+  return normalized;
+}
+
 function normalizeEntry(entry) {
   if (!entry || typeof entry !== 'object') return null;
   const status = VALID_STATUSES.includes(entry.status) ? entry.status : null;
+  const routine = normalizeRoutine(entry.routine);
   const routineText = typeof entry.routineText === 'string' ? entry.routineText : '';
-  const routineImage = typeof entry.routineImage === 'string' ? entry.routineImage : '';
-  if (!status && !routineText && !routineImage) return null;
+  if (!status && !routine && !routineText) return null;
 
   return {
     status: status || 'pending',
@@ -49,8 +121,8 @@ function normalizeEntry(entry) {
     pain: Array.isArray(entry.pain)
       ? entry.pain.filter((p) => VALID_PAIN.includes(p))
       : ['none'],
+    routine,
     routineText,
-    routineImage,
     updatedAt: typeof entry.updatedAt === 'string' ? entry.updatedAt : new Date().toISOString(),
   };
 }

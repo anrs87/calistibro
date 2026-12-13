@@ -33,7 +33,7 @@ export default function Header({
                   Calistibro
                 </h1>
                 <span className="font-mono-num rounded border border-[#232830] bg-[#14171B] px-1.5 py-0.5 text-[11px] text-[#94A0B0]">
-                  v2.0
+                  v2.1
                 </span>
               </div>
               <p className="text-xs text-[#94A0B0]">15 minutos diarios en casa</p>
